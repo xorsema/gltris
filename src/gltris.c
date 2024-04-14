@@ -8,8 +8,8 @@
 #include <GL/glu.h>
 #include <time.h>
 #include <ft2build.h>
-#include <freetype2/freetype.h>
-#include <freetype2/ftglyph.h>
+#include <freetype2/freetype/freetype.h>
+#include <freetype2/freetype/ftglyph.h>
 
 #include "gltris.h"
 #include "graphics.h"
