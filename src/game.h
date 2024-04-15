@@ -18,6 +18,9 @@ typedef struct player_info{
   int		move;	/* Should we attempt to move left or right? */
   int		rotate; /* Should we attempt to rotate left or right? */
   bool		snap;	/* Should we snap the piece down? */
+  bool hold; /* Should we swap the hold piece? */
+  unsigned int hold_type; /* Piece type for the currently held piece, NULL_PIECE if nothing is held yet */
+  piece_ptr_t hold_piece; /* Pointer for currently held piece data, NULL if nothing */
 } player_info_t;
 
 typedef struct piece_pool{

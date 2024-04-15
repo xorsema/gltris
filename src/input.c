@@ -45,11 +45,16 @@ void handle_input(void){
 	  case SDLK_a:
 	    g_player.rotate = LEFT;
 	    break;
+	
+	case SDLK_SPACE:
+		g_player.hold = true;
+		break;
 
 	  default:
 	    g_player.rotate = NONE;
 	    g_player.snap = false;
 	    g_player.move = NONE;
+		g_player.hold = false;
 	    break;
 	  }
 	}

@@ -9,6 +9,7 @@
 ttimer_t *g_timers;
 
 ttimer_t *g_fall_timer;
+ttimer_t *g_hold_timer;
 
 /* Add a timer to the list of timers (g_timers) */
 ttimer_t *add_timer(uint32_t ms, ttimercb_t cb){

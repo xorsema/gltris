@@ -17,6 +17,7 @@ typedef struct ttimer{
 
 extern ttimer_t *g_timers;
 extern ttimer_t *g_fall_timer;
+extern ttimer_t *g_hold_timer;
 
 ttimer_t *add_timer(uint32_t, ttimercb_t);
 void remove_timer(ttimer_t*);
