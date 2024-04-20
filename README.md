@@ -35,7 +35,7 @@ TODO:
 * Game reset on failure (no more room) - DONE!.
 * Levels/speed changes - DONE!
 * "Non-locking soft drop"
-* "Hold" function
+* "Hold" function - DONE! (in 2024!)
 * scoring - DONE!
 * Side menu
 * background?
