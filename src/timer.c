@@ -49,8 +49,8 @@ void remove_timer(ttimer_t *t){
   if(t == NULL)
     return;
 
-  t->prev->next = t->next;
-  t->next->prev = t->prev;
+  if(t->prev) t->prev->next = t->next;
+  if(t->next) t->next->prev = t->prev;
 	
   free(t);
 }

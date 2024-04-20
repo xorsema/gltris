@@ -6,7 +6,7 @@
 #define get_block(x, y, rot, type, piece) ((type == I_PIECE || type == O_PIECE) ? (*(piece).a)[rot][y][x] : (*(piece).b)[rot][y][x])
 #define get_player_block(x, y) get_block(x, y, g_player.rotation, g_player.type, g_player.piece)
 #define NOFULLROWS 0xDEADBEEF
-#define HOLDDELAY (10000)
+#define HOLDDELAY (3000)
 
 typedef enum collision{
   NO_COLLISION	  = 0,

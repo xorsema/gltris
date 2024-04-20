@@ -69,6 +69,8 @@ void gltris_loop()
 			
 	  graphics_render_ghost_piece();
 
+	  graphics_render_hold_piece();
+
 	  /* graphics.c: renders the blocks */
 	  graphics_render_blockgrid();
 

@@ -17,6 +17,7 @@ void graphics_render_grid_block(int, int, const uint8_t*);
 void graphics_render_blockgrid(void);
 void graphics_render_player(void);
 void graphics_render_piece_preview(void);
+void graphics_render_hold_piece(void);
 void do_rotation(float, float, float *, float *, float);
 int surface_to_texture(SDL_Surface *, GLuint *, bool, GLenum);
 void render_textured_quad(GLuint, float, float, float, float);

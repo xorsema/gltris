@@ -409,18 +409,21 @@ void handle_placement(void){
 }
 
 void handle_hold_piece(void){
-  if(g_hold_timer != NULL && !g_hold_timer->elapsed){ /* if the timer exists and isn't elapsed, it means we shouldn't hold swap yet */
-    return;
-  }
-  if(g_hold_timer == NULL || ((g_hold_timer != NULL) && g_hold_timer->elapsed)){
-    g_hold_timer = add_timer(HOLDDELAY, NULL);
-    if(g_player.type == NULL_PIECE){
+  if (g_hold_timer != NULL && g_hold_timer->elapsed)
+  {
+    remove_timer(g_hold_timer);
+    g_hold_timer = NULL;
+  } else if(g_player.hold && g_hold_timer == NULL){
+   g_hold_timer= add_timer(HOLDDELAY, NULL);
+   if (g_player.type == NULL_PIECE)
+    {
       g_player.hold_piece = g_player.piece;
       g_player.hold_type = g_player.type;
       g_player.piece.a = NULL;
-      g_player.type = NULL_PIECE;
-
-    } else {
+      g_player.type = NULL_PIECE;      
+    }
+    else
+    {
       piece_ptr_t temp_piece = g_player.piece;
       uint32_t temp_type = g_player.type;
       temp_piece = g_player.piece;
@@ -441,9 +444,9 @@ void do_movement(void){
 
   if(g_player.type != NULL_PIECE){
     /* Handle the "hold" function */
-    if(g_player.hold == true){
-      handle_hold_piece();
-    }
+    
+    handle_hold_piece();
+    
     /* If the button to snap the piece down was pressed, move it down until it collides with something, and then place it */
     if(g_player.snap == true){
       while(!(check_collisions(g_player.x, g_player.y, g_player.rotation) & TOUCHING_FLOOR) && !(check_collisions(g_player.x, g_player.y-1, g_player.rotation) & COLLISION_BLOCK)){

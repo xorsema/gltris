@@ -10,6 +10,10 @@
 void handle_input(void){
   SDL_Event event;
   while(SDL_PollEvent(&event)){
+	g_player.rotate = NONE;
+	g_player.snap = false;
+	g_player.move = NONE;
+	g_player.hold = false;
     switch(g_game.gamestate){
     case STATE_GAME:
       switch(event.type){				
