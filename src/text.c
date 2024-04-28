@@ -140,6 +140,16 @@ void print_game_info(void){
   sprintf(buf, "Score %i", g_game.score);
   get_text_size(buf, 18, &w, &h);
   text_print(WWIDTH-w, WHEIGHT-h-t-20, 18, buf);
+
+  memset(buf, 0, sizeof(buf));
+  sprintf(buf, "Hold Piece");
+  get_text_size(buf, 10, &w, &h);
+  text_print(WWIDTH - 4*BLOCKSIZE, WHEIGHT - 220, 10, buf);
+
+  memset(buf, 0, sizeof(buf));
+  sprintf(buf, "Next");
+  get_text_size(buf, 10, &w, &h);
+  text_print(WWIDTH + w/2 - 4*BLOCKSIZE, WHEIGHT - 100, 10, buf);
 }
 
 void print_gameover_text(void){

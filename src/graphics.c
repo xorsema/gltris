@@ -140,7 +140,7 @@ void graphics_render_hold_piece(void){
   if(g_player.hold_type == NULL_PIECE){
     return;
   }
-  graphics_render_piece(WWIDTH - 4*BLOCKSIZE, WHEIGHT - 400, g_player.hold_type, g_player.rotation, false);
+  graphics_render_piece(WWIDTH - 4*BLOCKSIZE, WHEIGHT - 300, g_player.hold_type, g_player.rotation, false);
 }
 
 void graphics_render_ghost_piece(void){
