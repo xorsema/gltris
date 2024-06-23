@@ -11,6 +11,7 @@
 #include "gltris.h"
 
 SDL_Surface* g_display;
+bool g_soft_graphics = false;
 
 /* table of colors, dereferencing this table with the ID * 3 should give the proper color, 0 being for NULL value */
 const uint8_t g_piece_colors[] = {
@@ -43,6 +44,23 @@ int graphics_init(void){
   return 0;
 }
 
+ int soft_graphics_init(void){
+  // Initialize SDL
+  if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+      fprintf(stderr, "Could not initialize SDL: %s\n", SDL_GetError());
+      return 1;
+  }
+
+  // Set up the screen using SDL video mode
+  g_display = SDL_SetVideoMode(WWIDTH, WHEIGHT, 32, SDL_SWSURFACE);
+  if (g_display == NULL) {
+      fprintf(stderr, "Could not set video mode: %s\n", SDL_GetError());
+      SDL_Quit();
+      return 1;
+  }
+  return 0;
+ }
+
 /* Set up the frame for drawing */
 void graphics_begin_frame(void){
   glMatrixMode(GL_PROJECTION);
@@ -57,6 +75,26 @@ void graphics_begin_frame(void){
 
 void graphics_end_frame(void){
   SDL_GL_SwapBuffers();
+}
+
+void soft_graphics_clear_sceen(void){
+  SDL_FillRect(g_display, NULL, 0);
+}
+
+void soft_graphics_end_frame(void){
+  SDL_Flip(g_display);
+  soft_graphics_clear_sceen();
+}
+
+void soft_graphics_render_colored_quad(SDL_Surface* surface, int x, int y, int size, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+  SDL_Rect rect;
+  rect.x = x;
+  rect.y = g_display->h - y; //Flip the y coordinate for SDL
+  rect.w = size;
+  rect.h = size;
+
+  uint32_t color = SDL_MapRGBA(surface->format, r, g, b, a);
+  SDL_FillRect(surface, &rect, color);
 }
 
 /* Render a colored quad to the screen, requires a proper OpenGL context */
@@ -91,10 +129,19 @@ void graphics_render_colored_quad(float x, float y, float w, float h, const uint
 void graphics_render_block(float x, float y, const uint8_t* color, bool ghost){
   uint8_t alpha = GHOSTTRANS;
 
-  if(ghost)
-    graphics_render_colored_quad(x, y, BLOCKSIZE, BLOCKSIZE, color, &alpha);
+  if(g_soft_graphics)
+    soft_graphics_render_colored_quad(g_display, x, y, BLOCKSIZE, color[0], color[1], color[2], alpha);
   else
-    graphics_render_colored_quad(x, y, BLOCKSIZE, BLOCKSIZE, color, NULL);
+    graphics_render_colored_quad(x, y, BLOCKSIZE, BLOCKSIZE, color, ghost ? &alpha : NULL);
+}
+
+void soft_graphics_render_block(float x, float y, const uint8_t* color, bool ghost){
+  uint8_t alpha = GHOSTTRANS;
+
+  if(ghost)
+    soft_graphics_render_colored_quad(g_display, x, y, BLOCKSIZE, color[0], color[1], color[2], alpha);
+  else
+    soft_graphics_render_colored_quad(g_display, x, y, BLOCKSIZE, color[0], color[1], color[2], 255);
 }
 
 /* Must be called within a proper OpenGL context, renders a block in a grid of blocks (as in g_blockgrid) */
@@ -164,6 +211,21 @@ void graphics_render_blockgrid(void){
 	graphics_render_grid_block(i, j, &g_piece_colors[b*3]); 
     }		
   }
+}
+
+void soft_render_textured_quad(int x, int y, int w, int h, SDL_Surface* texture){
+  SDL_Rect src, dest;
+  src.x = 0;
+  src.y = 0;
+  src.w = w;
+  src.h = h;
+
+  dest.x = x;
+  dest.y = y;
+  dest.w = w;
+  dest.h = h;
+
+  SDL_BlitSurface(texture, &src, g_display, &dest);
 }
 
 void render_textured_quad(GLuint texname, float x, float y, float w, float h){

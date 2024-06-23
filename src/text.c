@@ -57,6 +57,20 @@ static void *expand_texture(void){
   return nd;
 }
 
+/* Generate a RGB array from a mono FT_Face */
+static void generate_rgb_array(unsigned char* rgb_array, int width, int height) {
+  int x, y;
+  unsigned char* buffer = face->glyph->bitmap.buffer;
+  for (y = 0; y < height; y++) {
+    for (x = 0; x < width; x++) {
+      unsigned char value = buffer[y * width + x];
+      rgb_array[3 * (y * width + x)] = value;
+      rgb_array[3 * (y * width + x) + 1] = value;
+      rgb_array[3 * (y * width + x) + 2] = value;
+    }
+  }
+}
+
 /* Generate a texture from the current bitmap character in the slot */
 static void text_gen_texture(GLuint *out){
   GLuint	 result;
@@ -83,6 +97,11 @@ void text_print(float x, float y, unsigned int size, char *t){
   float	pen_x = 0;
   float	pen_y = 0;
 
+  if(g_soft_graphics){
+    soft_text_print(x, y, size, t);
+    return;
+  }
+
   FT_Set_Char_Size(face, 0, size*64, 96, 96);	
 
   for(n = 0; t[n] != 0; n++){
@@ -94,6 +113,28 @@ void text_print(float x, float y, unsigned int size, char *t){
     render_textured_quad(texname, x+pen_x, y+pen_y, (face->glyph->bitmap).width, (face->glyph->bitmap).rows);
     glDeleteTextures(1, &texname);
 
+    pen_x += face->glyph->advance.x >> 6;
+    pen_y += face->glyph->advance.y >> 6;
+  }
+}
+
+void soft_text_print(float x, float y, unsigned int size, char *t){
+  int	n;
+  float	pen_x = 0;
+  float	pen_y = 0;
+  SDL_Surface  *surf;
+
+  FT_Set_Char_Size(face, 0, size*64, 96, 96);	
+
+  for(n = 0; t[n] != 0; n++){
+    if(FT_Load_Char(face, t[n], FT_LOAD_RENDER) != 0)
+      continue;
+    surf = SDL_CreateRGBSurface(SDL_SWSURFACE, (face->glyph->bitmap).width, (face->glyph->bitmap).rows, 24, 0xff, 0x00ff, 0x0000ff, 0);
+    SDL_LockSurface(surf);
+    generate_rgb_array((unsigned char*)surf->pixels, (face->glyph->bitmap).width, (face->glyph->bitmap).rows);
+    SDL_UnlockSurface(surf);
+    soft_render_textured_quad(x+pen_x, y+pen_y, (face->glyph->bitmap).width, (face->glyph->bitmap).rows, surf);
+    SDL_FreeSurface(surf);
     pen_x += face->glyph->advance.x >> 6;
     pen_y += face->glyph->advance.y >> 6;
   }
@@ -126,7 +167,8 @@ void print_game_info(void){
 
   sprintf(buf, "Level %i", g_game.level);
   get_text_size(buf, 18, &w, &h);
-  glColor3f(1.0, 1.0, 1.0);
+  if(!g_soft_graphics)
+    glColor3f(1.0, 1.0, 1.0);
   text_print(WWIDTH-w, WHEIGHT-h, 18, buf);
   t = h;
 
@@ -158,7 +200,8 @@ void print_gameover_text(void){
 
   sprintf(buf, SCORETXT, g_game.score);
   get_text_size(buf, 24, &w, &h);
-  glColor3f(1.0, 1.0, 1.0);
+  if(!g_soft_graphics)
+    glColor3f(1.0, 1.0, 1.0);
   text_print((WWIDTH-w)/2, (WHEIGHT-h)/2, 24, buf);
   t = h;
 

@@ -22,8 +22,13 @@
 int gltris_init(void){
   if(SDL_Init(SDL_INIT_EVERYTHING) < 0)
     return 1;
-  if(graphics_init() != 0)
-    return 1;
+	if(g_soft_graphics){
+		if(soft_graphics_init() != 0)
+			return 1;
+	} else {
+		if(graphics_init() != 0)
+			return 1;
+	}
 	
   if(text_init() != 0)
     return 1;
@@ -56,7 +61,8 @@ void gltris_loop()
       handle_input();
 		
       /* graphics.c: sets up proper rendering context for this frame */
-      graphics_begin_frame();
+      if(!g_soft_graphics) 
+        graphics_begin_frame();
 
       /* Do different things depending on the gamestate */
       switch(g_game.gamestate){
@@ -103,8 +109,8 @@ void gltris_loop()
 
 	  /* graphics.c: render a preview of the next piece */
 	  graphics_render_piece_preview();
-
-	  glColor3f(1.0f, 1.0f, 1.0f);
+    if(!g_soft_graphics)
+	    glColor3f(1.0f, 1.0f, 1.0f);
 	  get_text_size(PAUSETXT, 16, &w, &h);
 	  text_print((WWIDTH-w)/2, (WHEIGHT-h)/2, 16, PAUSETXT);
 	  break;
@@ -116,13 +122,20 @@ void gltris_loop()
 	default:
 	  break;
 	}
-
       /* graphics.c: swaps buffers, etc */
-      graphics_end_frame();
+      if(g_soft_graphics){
+        soft_graphics_end_frame();
+      } else {
+        graphics_end_frame();
+      } 
     }
 }
 
 int main(int argc, char **argv){
+	if(argc > 1 && strcmp(argv[1], "-s") == 0){
+		g_soft_graphics = true;
+	}
+
   if(gltris_init() != 0)
     return 1;
   gltris_loop();
