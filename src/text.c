@@ -1,167 +1,147 @@
 #include <stdlib.h>
-#include <stdio.h>
-#include <stdbool.h>
-#include <SDL/SDL.h>
-#include <SDL/SDL_opengl.h>
-#include <ft2build.h>
-#include <freetype2/freetype/freetype.h>
-#include <freetype2/freetype/ftglyph.h>
+#include <SDL3/SDL.h>
 
-#include "gltris.h"
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "stb_truetype.h"
+
+#include "gl.h"
 #include "graphics.h"
 #include "text.h"
-#include "block.h"
-#include "game.h"
 
-FT_Library library;
-FT_Face face;
+#define FIRSTCHAR 32
+#define NUMCHARS 95   /* Printable ASCII */
+#define NUMSIZES 3
 
-/* Make sure freetype is up and running */
-int text_init(void){
-  int error;
-	
-  error = FT_Init_FreeType(&library);
-  if(error != 0)
-    return error;
+static const unsigned int sizes[NUMSIZES] = { TEXT_SMALL, TEXT_MEDIUM, TEXT_LARGE };
 
-  error = FT_New_Face(library, FONTPATH, 0, &face);
-  if(error != 0)
-    return error;
+static void		*font_data;
+static stbtt_packedchar chars[NUMSIZES][NUMCHARS];
+static GLuint		atlas;
+static int		atlas_w, atlas_h;
+static float		baked_scale;  /* Pixel scale the atlas was made for */
 
-  error = FT_Set_Char_Size(face, 0, 16*64, 96, 96);
-  if(error != 0)
-    return error;
+/* Rasterize every size of the font into one texture, at the current pixel scale so it stays sharp */
+static int bake_atlas(float scale){
+  stbtt_pack_context	pc;
+  stbtt_pack_range	ranges[NUMSIZES];
+  unsigned char		*bitmap;
+  int			i;
 
+  for(i = 0; i < NUMSIZES; i++){
+    ranges[i].font_size = sizes[i] * scale;
+    ranges[i].first_unicode_codepoint_in_range = FIRSTCHAR;
+    ranges[i].array_of_unicode_codepoints = NULL;
+    ranges[i].num_chars = NUMCHARS;
+    ranges[i].chardata_for_range = chars[i];
+  }
+
+  /* Grow the atlas until everything fits */
+  for(atlas_w = atlas_h = 256; atlas_w <= 8192; atlas_w *= 2, atlas_h *= 2){
+    bool ok;
+
+    if((bitmap = malloc(atlas_w * atlas_h)) == NULL)
+      return 1;
+    if(!stbtt_PackBegin(&pc, bitmap, atlas_w, atlas_h, 0, 1, NULL)){
+      free(bitmap);
+      return 1;
+    }
+    ok = stbtt_PackFontRanges(&pc, font_data, 0, ranges, NUMSIZES);
+    stbtt_PackEnd(&pc);
+
+    if(ok)
+      break;
+    free(bitmap);
+    bitmap = NULL;
+  }
+  if(bitmap == NULL)
+    return 1;
+
+  graphics_flush(); /* Anything queued may still use the old atlas */
+  if(atlas == 0)
+    glGenTextures(1, &atlas);
+  glBindTexture(GL_TEXTURE_2D, atlas);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, atlas_w, atlas_h, 0, GL_RED, GL_UNSIGNED_BYTE, bitmap);
+  free(bitmap);
+
+  baked_scale = scale;
   return 0;
 }
 
-/* Expand the current bitmap to fit the GL_LUMINANCE_ALPHA format, essentially doubling the data */
-static void *expand_texture(void){
-  int	 x, y; 
-  int	 w, h;
-  GLubyte	*nd; 
-  GLubyte	*od; 
-	
-  nd = (GLubyte*)malloc(sizeof(GLubyte) * 2 * (face->glyph->bitmap.width) * (face->glyph->bitmap.rows));
-  memset(nd, 0, sizeof(GLubyte));
-  od = face->glyph->bitmap.buffer;
-  w  = face->glyph->bitmap.width;
-  h  = face->glyph->bitmap.rows;
+/* Load the font, looking next to the executable first */
+int text_init(void){
+  char path[1024];
 
-  for(y = 0; y < h; y++){
-    for(x = 0; x < w; x++){
-      nd[2*(y*w + x)] = nd[2*(y*w + x) + 1] = od[(y*w) + x];
-    }
+  SDL_snprintf(path, sizeof(path), "%s%s", SDL_GetBasePath(), FONTPATH);
+  if((font_data = SDL_LoadFile(path, NULL)) == NULL)
+    font_data = SDL_LoadFile(FONTPATH, NULL);
+  if(font_data == NULL){
+    SDL_Log("Couldn't load font %s: %s", FONTPATH, SDL_GetError());
+    return 1;
   }
 
-  return nd;
+  return bake_atlas(graphics_pixel_scale());
 }
 
-/* Generate a texture from the current bitmap character in the slot */
-static void text_gen_texture(GLuint *out){
-  GLuint	 result;
-  GLubyte *buf;
-
-  glGenTextures(1, &result);
-  glBindTexture(GL_TEXTURE_2D, result);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-  buf = expand_texture();
-
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, face->glyph->bitmap.width, face->glyph->bitmap.rows, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, buf);
-
-  *out = result;
-
-  free(buf);
+void text_shutdown(void){
+  glDeleteTextures(1, &atlas);
+  SDL_free(font_data);
 }
 
-/* Print the text to the screen, requires a proper OpenGL context */
-void text_print(float x, float y, unsigned int size, char *t){
-  GLuint	texname;
-  int	n;
-  float	pen_x = 0;
-  float	pen_y = 0;
+static int size_index(unsigned int size){
+  int i;
 
-  FT_Set_Char_Size(face, 0, size*64, 96, 96);	
+  for(i = 0; i < NUMSIZES - 1; i++)
+    if(size <= sizes[i])
+      return i;
+  return NUMSIZES - 1;
+}
 
-  for(n = 0; t[n] != 0; n++){
-		
-    if(FT_Load_Char(face, t[n], FT_LOAD_RENDER) != 0)
+/* Get the width of the string in logical pixels */
+float text_width(const char *t, unsigned int size){
+  stbtt_packedchar *pc = chars[size_index(size)];
+  float		    w  = 0;
+
+  for(; *t != 0; t++){
+    int c = (unsigned char)*t - FIRSTCHAR;
+    if(c >= 0 && c < NUMCHARS)
+      w += pc[c].xadvance;
+  }
+  return w / baked_scale;
+}
+
+/* Print text with its baseline starting at (x, y) */
+void text_print(float x, float y, unsigned int size, const char *t, color_t color){
+  stbtt_packedchar	*pc;
+  float			scale = graphics_pixel_scale();
+  float			px, py = 0;
+
+  /* Re-rasterize if the window has been resized */
+  if(SDL_fabsf(scale - baked_scale) > 0.01f && bake_atlas(scale) != 0)
+    return;
+
+  pc = chars[size_index(size)];
+  px = SDL_floorf(x * scale);
+  graphics_bind_texture(atlas);
+
+  for(; *t != 0; t++){
+    stbtt_aligned_quad	q;
+    int			c = (unsigned char)*t - FIRSTCHAR;
+
+    if(c < 0 || c >= NUMCHARS)
       continue;
 
-    text_gen_texture(&texname);
-    render_textured_quad(texname, x+pen_x, y+pen_y, (face->glyph->bitmap).width, (face->glyph->bitmap).rows);
-    glDeleteTextures(1, &texname);
-
-    pen_x += face->glyph->advance.x >> 6;
-    pen_y += face->glyph->advance.y >> 6;
+    stbtt_GetPackedQuad(pc, atlas_w, atlas_h, c, &px, &py, &q, 1);
+    /* stb uses y-down coordinates around the baseline, flip them */
+    graphics_textured_quad(q.x0 / scale, y - q.y1 / scale, q.x1 / scale, y - q.y0 / scale,
+			   q.s0, q.t1, q.s1, q.t0, color);
   }
 }
 
-/* Get the width and height of the specified string with the specified font size */
-void get_text_size(const char *t, unsigned int size, uint32_t *ow, uint32_t *oh){
-  int		n;
-  uint32_t	w = 0;
-  uint32_t	h = 0;
-
-  FT_Set_Char_Size(face, 0, size*64, 96, 96);
-
-  for(n = 0; t[n] != 0; n++){
-    if(FT_Load_Char(face, t[n], FT_LOAD_RENDER) != 0)
-      continue;
-    h = (h == 0) ? (face->glyph->bitmap_top) : h;
-    h = (face->glyph->bitmap_top) > h ? (face->glyph->bitmap_top) : h;
-    w += (face->glyph->bitmap_left) + (face->glyph->advance.x >> 6);
-  } 
-
-  *ow = w;
-  *oh = h;
-}
-
-/* Print some info about the current game */
-void print_game_info(void){
-  char buf[100];
-  unsigned int w, h, t;
-
-  sprintf(buf, "Level %i", g_game.level);
-  get_text_size(buf, 18, &w, &h);
-  glColor3f(1.0, 1.0, 1.0);
-  text_print(WWIDTH-w, WHEIGHT-h, 18, buf);
-  t = h;
-
-  memset(buf, 0, sizeof(buf));
-  sprintf(buf, "Rows %i", g_game.rows_cleared);
-  get_text_size(buf, 18, &w, &h);
-  text_print(WWIDTH-w, WHEIGHT-h-t-10, 18, buf);
-  t += h;
-
-  memset(buf, 0, sizeof(buf));
-  sprintf(buf, "Score %i", g_game.score);
-  get_text_size(buf, 18, &w, &h);
-  text_print(WWIDTH-w, WHEIGHT-h-t-20, 18, buf);
-
-  memset(buf, 0, sizeof(buf));
-  sprintf(buf, "Hold Piece");
-  get_text_size(buf, 10, &w, &h);
-  text_print(WWIDTH - 4*BLOCKSIZE, WHEIGHT - 220, 10, buf);
-
-  memset(buf, 0, sizeof(buf));
-  sprintf(buf, "Next");
-  get_text_size(buf, 10, &w, &h);
-  text_print(WWIDTH + w/2 - 4*BLOCKSIZE, WHEIGHT - 100, 10, buf);
-}
-
-void print_gameover_text(void){
-  char buf[100];
-  unsigned int w, h, t;
-
-  sprintf(buf, SCORETXT, g_game.score);
-  get_text_size(buf, 24, &w, &h);
-  glColor3f(1.0, 1.0, 1.0);
-  text_print((WWIDTH-w)/2, (WHEIGHT-h)/2, 24, buf);
-  t = h;
-
-  get_text_size(GAMEOVERTXT, 12, &w, &h);
-  text_print((WWIDTH-w)/2, ((WHEIGHT-h-t)/2)-20, 12, GAMEOVERTXT);
+void text_print_centered(float cx, float y, unsigned int size, const char *t, color_t color){
+  text_print(cx - text_width(t, size) / 2, y, size, t, color);
 }

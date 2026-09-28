@@ -1,31 +1,45 @@
 #ifndef GRAPHICS_H
 #define GRAPHICS_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Logical resolution, the window is scaled to fit while keeping this aspect ratio */
 #define WWIDTH 480
-#define WHEIGHT 480
-#define NUMFPS 30
+#define WHEIGHT 528
 
-#define GHOSTTRANS 70
+#define BLOCKSIZE 24
+#define FIELDX 16			   /* Bottom left corner of the playfield */
+#define FIELDY 16
+#define PANELX (FIELDX + 10*BLOCKSIZE + 16) /* Left edge of the side panel */
+#define PANELW (WWIDTH - PANELX - 16)
 
-extern SDL_Surface* g_display;
+#define GHOSTALPHA 70
+
+typedef struct color{
+  uint8_t r, g, b, a;
+} color_t;
+
+extern const color_t g_piece_colors[];
 
 int graphics_init(void);
+void graphics_shutdown(void);
 void graphics_begin_frame(void);
 void graphics_end_frame(void);
-void graphics_render_block(float, float, const uint8_t*, bool);
-void graphics_render_grid_block(int, int, const uint8_t*);
-void graphics_render_blockgrid(void);
+void graphics_flush(void);
+void graphics_toggle_fullscreen(void);
+void graphics_screenshot(void);
+float graphics_pixel_scale(void);
+
+void graphics_quad(float x, float y, float w, float h, color_t top, color_t bottom);
+void graphics_textured_quad(float x0, float y0, float x1, float y1,
+			    float u0, float v0, float u1, float v1, color_t color);
+void graphics_bind_texture(unsigned int tex);
+
+void graphics_render_field(void);
 void graphics_render_player(void);
-void graphics_render_piece_preview(void);
-void graphics_render_hold_piece(void);
-void do_rotation(float, float, float *, float *, float);
-int surface_to_texture(SDL_Surface *, GLuint *, bool, GLenum);
-void render_textured_quad(GLuint, float, float, float, float);
 void graphics_render_ghost_piece(void);
-
-typedef uint8_t rgb_t[3];
-typedef uint8_t rgba_t[4];
-
-extern const uint8_t g_piece_colors[];
+void graphics_render_side_panel(void);
+void graphics_render_overlay(void);
 
 #endif

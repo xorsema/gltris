@@ -1,41 +1,52 @@
 GLtris
 ======
 
-Goals:
-------
+A simple Tetris game written in C, using SDL3 for windowing/input and OpenGL 3.3 core for rendering.
 
-A simple tetris game with:
+Features
+--------
 
-- fixed resolution
+- OpenGL 3.3 core profile renderer (shaders + batched vertex buffer)
+- Resizable, letterboxed window with HiDPI support, fullscreen toggle and vsync
+- Text rendering with stb_truetype, rasterized at the real pixel scale so it stays sharp
+- Super Rotation System rotation with wall kicks
+- 7-bag randomizer and a 3 piece preview
+- Hold (once per piece), ghost piece, lock delay, auto-shift, soft and hard drop
+- Scoring, levels and increasing speed
 
-- OpenGL graphics/SDL input and windowing
+Controls
+--------
 
-- keyboard input
+| Key                | Action      |
+|--------------------|-------------|
+| Left / Right       | Move        |
+| Down               | Soft drop   |
+| Up                 | Hard drop   |
+| D or X             | Rotate clockwise |
+| A or Z             | Rotate counter-clockwise |
+| Space, C or Shift  | Hold        |
+| Escape or P        | Pause       |
+| F11 or Alt+Enter   | Fullscreen  |
+| F12                | Screenshot (saved to your Pictures folder) |
 
-- text rendering with Freetype
+Building
+--------
 
-- scoring
+You need CMake 3.16+ and a C11 compiler. SDL3 is used from your system if CMake can find it,
+otherwise it's downloaded and built automatically.
 
-- preview of next block in side menu
+    cmake -S . -B build
+    cmake --build build --config Release
 
-Notes:
+The game ends up in `build/` (or `build/Release/` with Visual Studio), with the `res` folder copied next to it.
 
-* Collision of blocks will be done with a map of block locations in an array, everytime the block about to be placed moves down, the new location will be checked first.
+Run the rule tests with:
 
-* In order to conform to the Tetris guidelines, resolution is 480x480 with the side menu filling the right portion of the screen and the game filling the left the grid is 10x22 with 2 of the 22 hidden at the top
+    cd build && ctest -C Release
 
-* Each block is therefore 24x24
+Notes
+-----
 
-TODO:
---------------------------------
-
-* Rotation - DONE!
-* Wall kicks - DONE!
-* Row clearance - DONE!
-* Game reset on failure (no more room) - DONE!.
-* Levels/speed changes - DONE!
-* "Non-locking soft drop"
-* "Hold" function - DONE! (in 2024!)
-* scoring - DONE!
-* Side menu
-* background?
+* The grid is 10x22, with the top 2 rows hidden above the well where pieces spawn.
+* Blocks are 24x24 logical pixels, the logical resolution is 480x528 and gets scaled to fit the window.
+* Grid coordinates count up from the bottom row; piece tables in `block.c` are written top row first.

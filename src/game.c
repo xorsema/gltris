@@ -1,13 +1,8 @@
-#include <stdint.h>
-#include <stdbool.h>
-#include <SDL/SDL.h>
 #include <math.h>
-#include <stdlib.h>
-#include <time.h>
+#include <string.h>
+#include <SDL3/SDL.h>
 
-#include "gltris.h"
 #include "block.h"
-#include "timer.h"
 #include "game.h"
 
 player_info_t g_player;
@@ -20,60 +15,61 @@ game_info_t g_game;
 uint32_t delay_for_level(uint32_t level){
   double ms;
 
-  ms = 1000*(pow(TIMERDECRATE, level));
+  ms = STARTINGTIME*(pow(TIMERDECRATE, level));
   return (ms < 1) ? 1 : (uint32_t)ms;
 }
 
-void fill_pool(unsigned int *p){
-  int i;
+/* Append a shuffled bag containing one of each piece to the queue */
+void fill_pool(void){
+  unsigned int bag[PIECETYPES];
+  int i, j;
 
-  for(i = 0; i < 7; i++){
-    p[i] = rand() % (Z_PIECE-I_PIECE+1)+I_PIECE;
+  for(i = 0; i < PIECETYPES; i++)
+    bag[i] = I_PIECE + i;
+
+  /* Fisher-Yates shuffle */
+  for(i = PIECETYPES - 1; i > 0; i--){
+    unsigned int t;
+
+    j = SDL_rand(i + 1);
+    t = bag[i];
+    bag[i] = bag[j];
+    bag[j] = t;
   }
+
+  memcpy(&g_pool.queue[g_pool.count], bag, sizeof(bag));
+  g_pool.count += PIECETYPES;
 }
 
-int get_piece(void){
-  int ret;
+/* Take the next piece off the front of the queue */
+unsigned int get_piece(void){
+  unsigned int ret;
 
-  /* If we've reached the end (7 - 1) */
-  if(g_pool.index == 6){
-    g_pool.index = 0;/* Start over at the beginning */
-    memcpy(g_pool.prim, g_pool.sec, 7*sizeof(unsigned int));/* Copy over the sec pool into the prim */
-    fill_pool(g_pool.sec);/* Refill the sec pool */
-  }
+  if(g_pool.count <= PIECETYPES)
+    fill_pool();
 
-  ret = g_pool.prim[g_pool.index];
-
-  g_pool.index++;
+  ret = g_pool.queue[0];
+  g_pool.count--;
+  memmove(g_pool.queue, g_pool.queue + 1, g_pool.count * sizeof(unsigned int));
 
   return ret;
 }
 
-int peek_piece(void){
-  /* If the index is 7, get_piece hasn't been called again, so we need to get the next piece from the sec pool */
-  return (g_pool.index == 6) ? (g_pool.sec[0]) : (g_pool.prim[g_pool.index]);
+/* Look at the nth upcoming piece without taking it */
+unsigned int peek_piece(unsigned int n){
+  if(g_pool.count <= PIECETYPES)
+    fill_pool();
+
+  return g_pool.queue[n];
 }
 
 void handle_scoring(uint32_t cleared){
+  static const unsigned int points[] = { 0, 100, 300, 500, 800 };
+
+  if(cleared > 4)
+    cleared = 4;
+
+  g_game.score += points[cleared] * (1+g_game.level);
   g_game.rows_cleared += cleared;
   g_game.level = g_game.rows_cleared / ROWSPERLEVEL;
-
-  switch(cleared){
-  case 1:
-    g_game.score += 100 * (1+g_game.level);
-    break;
-
-  case 2:
-    g_game.score += 300 * (1+g_game.level);
-    break;
-
-  case 3:
-    g_game.score += 500 * (1+g_game.level);
-    break;
-		
-  case 4:
-    g_game.score += 800 * (1+g_game.level);
-    break;
-		
-  }
 }

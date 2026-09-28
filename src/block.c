@@ -1,16 +1,13 @@
-#include <stdint.h>
-#include <stdbool.h>
-#include <SDL/SDL.h>
-#include <math.h>
-#include <stdlib.h>
-#include <time.h>
+#include <string.h>
 
 #include "gltris.h"
 #include "block.h"
 #include "timer.h"
 #include "game.h"
 
-const uint8_t I_piece[4][4][4] = {
+/* Piece tables, written with the top row first. Each rotation stage follows
+   the Super Rotation System, rotating clockwise from spawn */
+static const uint8_t I_piece[4][4][4] = {
 
   {
     { 0, 0, 0, 0 },
@@ -39,7 +36,7 @@ const uint8_t I_piece[4][4][4] = {
 	
 };
 
-const uint8_t O_piece[4][4][4] = {
+static const uint8_t O_piece[4][4][4] = {
 
   {
     { 0, 0, 0, 0 },
@@ -68,7 +65,7 @@ const uint8_t O_piece[4][4][4] = {
 	
 };
 
-const uint8_t J_piece[4][3][3] = {
+static const uint8_t J_piece[4][3][3] = {
   {
     { 2, 0, 0 },
     { 2, 2, 2 },
@@ -91,7 +88,7 @@ const uint8_t J_piece[4][3][3] = {
   }
 };
 
-const uint8_t L_piece[4][3][3] = {
+static const uint8_t L_piece[4][3][3] = {
   {
     { 0, 0, 3 },
     { 3, 3, 3 },
@@ -114,7 +111,7 @@ const uint8_t L_piece[4][3][3] = {
   }
 };
 
-const uint8_t S_piece[4][3][3] = {
+static const uint8_t S_piece[4][3][3] = {
   {
     { 0, 5, 5 },
     { 5, 5, 0 },
@@ -137,7 +134,7 @@ const uint8_t S_piece[4][3][3] = {
   }
 };
 
-const uint8_t T_piece[4][3][3] = {
+static const uint8_t T_piece[4][3][3] = {
   {
     { 0, 6, 0 },
     { 6, 6, 6 },
@@ -160,7 +157,7 @@ const uint8_t T_piece[4][3][3] = {
   }
 };
 
-const uint8_t Z_piece[4][3][3] = {
+static const uint8_t Z_piece[4][3][3] = {
   {
     { 7, 7, 0 },
     { 0, 7, 7 },
@@ -183,393 +180,370 @@ const uint8_t Z_piece[4][3][3] = {
   }
 };
 
-/* Return a proper piece_ptr_t for the given type of piece, which contains the data*/
-piece_ptr_t block_pointer_from_type(int type){
-  piece_ptr_t r;
 
-  switch(type){
-  case I_PIECE:
-    r.a = (uint8_t (*)[4][4][4])&I_piece;
-    break;
-  case O_PIECE:
-    r.a = (uint8_t (*)[4][4][4])&O_piece;
-    break;
-  case J_PIECE:
-    r.b = (uint8_t (*)[4][3][3])&J_piece;
-    break;
-  case L_PIECE:
-    r.b = (uint8_t (*)[4][3][3])&L_piece;
-    break;
-  case S_PIECE:
-    r.b = (uint8_t (*)[4][3][3])&S_piece;
-    break;
-  case T_PIECE:
-    r.b = (uint8_t (*)[4][3][3])&T_piece;
-    break;
-  case Z_PIECE:
-    r.b = (uint8_t (*)[4][3][3])&Z_piece;
-    break;
+/* SRS wall kick offsets (x, y with +y up), indexed by [clockwise/counter-clockwise][starting rotation][test] */
+static const int8_t JLSTZ_kicks[2][4][5][2] = {
+  {
+    { {0, 0}, {-1, 0}, {-1,  1}, {0, -2}, {-1, -2} }, /* 0 -> R */
+    { {0, 0}, { 1, 0}, { 1, -1}, {0,  2}, { 1,  2} }, /* R -> 2 */
+    { {0, 0}, { 1, 0}, { 1,  1}, {0, -2}, { 1, -2} }, /* 2 -> L */
+    { {0, 0}, {-1, 0}, {-1, -1}, {0,  2}, {-1,  2} }  /* L -> 0 */
+  },
+  {
+    { {0, 0}, { 1, 0}, { 1,  1}, {0, -2}, { 1, -2} }, /* 0 -> L */
+    { {0, 0}, { 1, 0}, { 1, -1}, {0,  2}, { 1,  2} }, /* R -> 0 */
+    { {0, 0}, {-1, 0}, {-1,  1}, {0, -2}, {-1, -2} }, /* 2 -> R */
+    { {0, 0}, {-1, 0}, {-1, -1}, {0,  2}, {-1,  2} }  /* L -> 2 */
   }
-  return r;
+};
+
+static const int8_t I_kicks[2][4][5][2] = {
+  {
+    { {0, 0}, {-2, 0}, { 1, 0}, {-2, -1}, { 1,  2} }, /* 0 -> R */
+    { {0, 0}, {-1, 0}, { 2, 0}, {-1,  2}, { 2, -1} }, /* R -> 2 */
+    { {0, 0}, { 2, 0}, {-1, 0}, { 2,  1}, {-1, -2} }, /* 2 -> L */
+    { {0, 0}, { 1, 0}, {-2, 0}, { 1, -2}, {-2,  1} }  /* L -> 0 */
+  },
+  {
+    { {0, 0}, {-1, 0}, { 2, 0}, {-1,  2}, { 2, -1} }, /* 0 -> L */
+    { {0, 0}, { 2, 0}, {-1, 0}, { 2,  1}, {-1, -2} }, /* R -> 0 */
+    { {0, 0}, { 1, 0}, {-2, 0}, { 1, -2}, {-2,  1} }, /* 2 -> R */
+    { {0, 0}, {-2, 0}, { 1, 0}, {-2, -1}, { 1,  2} }  /* L -> 2 */
+  }
+};
+
+static uint64_t fall_last;   /* Last time gravity was applied */
+static bool	grounded;    /* Is the piece resting on something? */
+static uint64_t lock_start;  /* When the lock delay began */
+static int	lock_resets; /* Lock delay restarts used on this piece */
+static int	lowest_y;    /* Lowest row this piece has reached */
+static int	shift_dir;   /* Direction currently being auto-shifted */
+static uint64_t shift_next;  /* When the next auto-shift move happens */
+
+int get_piece_size(unsigned int type){
+  return (type == I_PIECE || type == O_PIECE) ? 4 : 3;
 }
 
-/* Check collisions with the single block which is part of a piece */
-int check_piece_block_collision(int px, int py, int bx, int by, int type, int rot){
-  int		x, y;
-  int		b;
-  piece_ptr_t	ptr;
-  int		r;
+/* Get a block of a piece, with y counting upward from the bottom row like the grid does */
+uint8_t get_block(unsigned int type, unsigned int rot, int x, int y){
+  int size = get_piece_size(type);
+  int row  = size - 1 - y;
 
-  x   = px + bx;
-  y   = py + by;
-  ptr = block_pointer_from_type(type);
-  b   = get_block(bx, by, rot, type, ptr);
-  r   = NO_COLLISION;
+  if(x < 0 || y < 0 || x >= size || y >= size)
+    return 0;
 
-  /* Don't bother when there's no block */
-  if(b == 0)
-    return NO_COLLISION;
-
-  /* Check collision with the walls */
-  if(x > (GRIDSZX - 1))
-    r |= COLLISION_RWALL;
-  else  if(x < 0)
-    r |= COLLISION_LWALL;
-
-  /* Check if it's touching the floor (but has not gone past it) */
-  if(y == 0)
-    r |= TOUCHING_FLOOR;
-	
-  /* Check collision with the floor */
-  if(y < 0)
-    r |= COLLISION_FLOOR;
-	
-  /* Check collision with a placed block */
-  if((y < GRIDSZY) && (x < GRIDSZX) && g_blockgrid[x][y] != 0)
-    r |= COLLISION_BLOCK;			
-	
-  /* Check if the block is above the ceiling (-1 for being zero indexed and -2 for the 2 rows above the ceiling */
-  if(y > GRIDSZY-3)
-    r |= COLLISION_CEILING;
-	
-  return r;
+  rot &= 3;
+  switch(type){
+  case I_PIECE: return I_piece[rot][row][x];
+  case O_PIECE: return O_piece[rot][row][x];
+  case J_PIECE: return J_piece[rot][row][x];
+  case L_PIECE: return L_piece[rot][row][x];
+  case S_PIECE: return S_piece[rot][row][x];
+  case T_PIECE: return T_piece[rot][row][x];
+  case Z_PIECE: return Z_piece[rot][row][x];
+  default:	return 0;
+  }
 }
 
-/* Check for collisions with every block in the player's piece, returning NO_COLLISION if none have been found */
-int check_collisions(int inx, int iny, unsigned int inrot){
-  int	i, j;
-  int	max; 
-  int	b;
-  int	r;
-
-  if(g_player.type == NULL_PIECE)
-    return NO_COLLISION;	
-	
-  max = get_piece_size(g_player.type);
-  r   = NO_COLLISION;
+/* Check that the piece would be inside the grid and not overlapping any placed blocks */
+bool piece_fits(unsigned int type, unsigned int rot, int px, int py){
+  int i, j;
+  int max = get_piece_size(type);
 
   for(i = 0; i < max; i++){
     for(j = 0; j < max; j++){
-      r |= check_piece_block_collision(inx, iny, i, j, g_player.type, inrot);
+      int x = px + i;
+      int y = py + j;
+
+      if(get_block(type, rot, i, j) == 0)
+	continue;
+      if(x < 0 || x >= GRIDSZX || y < 0 || y >= GRIDSZY)
+	return false;
+      if(g_blockgrid[x][y] != 0)
+	return false;
     }
   }
-  return r;
+  return true;
 }
 
-/* Writes the player piece to the grid */
-void set_piece(void){
-  int i, j;
+static bool player_fits(int x, int y, unsigned int rot){
+  return piece_fits(g_player.type, rot, x, y);
+}
 
-  for(i = 0; i < PBLOCKMAX; i++){
-    for(j = 0; j < PBLOCKMAX; j++){
-      int b = get_player_block(i, j);
-      if(b != 0){
-	g_blockgrid[g_player.x+i][g_player.y+j] = b;
-      }
-    }
+/* Restart the lock delay after a successful move, a limited number of times per piece */
+static void moved(void){
+  if(grounded && lock_resets < MAXLOCKRESETS){
+    lock_start = timer_now();
+    lock_resets++;
   }
 }
 
-/* Check for any full rows, return the max and min as two 16bit ints in one 32 bit int */
-unsigned int check_rows(void){
-  int			i, j;
-  unsigned int		result;
-  unsigned short int	max, min;
-  bool			fr;
-  bool			nfr = true;
-  bool			ms  = false;
+static bool try_move(int dx, int dy){
+  if(!player_fits(g_player.x + dx, g_player.y + dy, g_player.rotation))
+    return false;
 
-  for(j = 0; j < GRIDSZY; j++){
-    for(i = 0, fr = true; i < GRIDSZX; i++){
-      if(g_blockgrid[i][j] == 0){
-	fr = false;
+  g_player.x += dx;
+  g_player.y += dy;
+  return true;
+}
+
+/* Remove every full row, shifting everything above it down. Returns how many were cleared */
+static unsigned int clear_rows(void){
+  unsigned int	cleared = 0;
+  int		i, j, y;
+
+  for(y = 0; y < GRIDSZY;){
+    bool full = true;
+
+    for(i = 0; i < GRIDSZX; i++){
+      if(g_blockgrid[i][y] == 0){
+	full = false;
 	break;
       }
     }
 
-    if(fr == true){
-      max = j;
-      nfr = false;
+    if(!full){
+      y++;
+      continue;
     }
 
-    if(ms != true && fr == true){
-      min = j;
-      ms = true;
-    }
+    /* Don't advance y, the row that dropped into it needs checking too */
+    for(j = y; j < GRIDSZY - 1; j++)
+      for(i = 0; i < GRIDSZX; i++)
+	g_blockgrid[i][j] = g_blockgrid[i][j+1];
+    for(i = 0; i < GRIDSZX; i++)
+      g_blockgrid[i][GRIDSZY-1] = 0;
+    cleared++;
   }
 
-  /* If there were no full rows, return a constant to indicate failure */
-  if(nfr == true)
-    result = NOFULLROWS;
-  else {
-    /* Store the max as the high 16 bits of result, and the min as the low 16 bits */
-    result = (max << 16);
-    result += (min & 0xFFFF);
-  }
-  return result;
+  return cleared;
 }
 
-/* Clear all rows from low to high */
-void clear_rows(unsigned int high, unsigned int low){
-  int i, j;
-
-  for(j = low; j != (high+1); j++){
-    for(i = 0; i < GRIDSZX; i++){
-      g_blockgrid[i][j] = 0;
-    }
-  }
-}
-
-/* Shift all rows from target up down by offset */
-void shift_rows(unsigned int target, unsigned int offset){
-  int		i, j;
-  unsigned int	tb;
-
-  for(j = target; j < GRIDSZY; j++){
-    for(i = 0; i < GRIDSZX; i++){
-      tb = g_blockgrid[i][j];
-      g_blockgrid[i][j] = 0;
-      g_blockgrid[i][j-offset] = tb;
-    }
-  }
-}
-
-/* If any rows have been completely filled, clear them, then move down the other blocks */
-void handle_clearance(void){
-  unsigned int		r;
-  unsigned short int	max, min;
-
-  r   = check_rows();
-  max = (r >> 16);
-  min = r & 0xFFFF;
-
-  if(r != NOFULLROWS){
-    clear_rows(max, min);
-    shift_rows(max+1, (max+1) - min);
-    handle_scoring((max+1) - min);
-  }	
-}
-
-/* Check if the game should be reset (if all the blocks of the player piece are in the ceiling) */
-bool check_gameover(void){
+/* Write the player piece to the grid, clear rows, and move on to the next piece */
+static void lock_piece(void){
   int	i, j;
-  int	c;
+  int	max = get_piece_size(g_player.type);
+  bool	visible = false;
 
-  for(i = 0; i < PBLOCKMAX; i++){
-    for(j = 0; j < PBLOCKMAX; j++){
-      c = check_piece_block_collision(g_player.x, g_player.y, i, j, g_player.type, g_player.rotation);
-      if(!(c & COLLISION_CEILING))
-	return false;
+  for(i = 0; i < max; i++){
+    for(j = 0; j < max; j++){
+      uint8_t b = get_block(g_player.type, g_player.rotation, i, j);
+      if(b != 0){
+	g_blockgrid[g_player.x+i][g_player.y+j] = b;
+	if(g_player.y + j < VISIBLEROWS)
+	  visible = true;
+      }
     }
   }
 
-  return true;
-}
-
-void do_reset(void){
-  spawn_piece(get_piece());
-  g_game.level = 0;
-  g_game.rows_cleared = 0;
-  g_game.score = 0;
-  modify_timer(g_fall_timer, STARTINGTIME);
-}
-
-/* Make sure we can set the piece, then set it, or reset the game */
-void handle_placement(void){
-  if(check_gameover()){
-    clear_rows(GRIDSZY-1, 0);
+  /* Locking entirely above the visible field ends the game */
+  if(!visible){
+    g_player.type = NULL_PIECE;
     g_game.gamestate = STATE_GAMEOVER;
     return;
   }
-  set_piece();
-  g_player.type = NULL_PIECE;
-  g_player.piece.a = NULL;
-  handle_clearance();
-  modify_timer(g_fall_timer, delay_for_level(g_game.level));
+
+  handle_scoring(clear_rows());
+
+  g_player.can_hold = true;
+  spawn_piece(get_piece());
 }
 
-void handle_hold_piece(void){
-  if (g_hold_timer != NULL && g_hold_timer->elapsed)
-  {
-    remove_timer(g_hold_timer);
-    g_hold_timer = NULL;
-  } else if(g_player.hold && g_hold_timer == NULL){
-   g_hold_timer= add_timer(HOLDDELAY, NULL);
-   if (g_player.type == NULL_PIECE)
-    {
-      g_player.hold_piece = g_player.piece;
-      g_player.hold_type = g_player.type;
-      g_player.piece.a = NULL;
-      g_player.type = NULL_PIECE;      
-    }
-    else
-    {
-      piece_ptr_t temp_piece = g_player.piece;
-      uint32_t temp_type = g_player.type;
-      temp_piece = g_player.piece;
-      temp_type = g_player.type;
+static void hard_drop(void){
+  unsigned int rows = 0;
 
-      g_player.piece = g_player.hold_piece;
-      g_player.type = g_player.hold_type;
+  while(try_move(0, -1))
+    rows++;
 
-      g_player.hold_piece = temp_piece;
-      g_player.hold_type = temp_type; /* swapping the two */
-    }
-  }
+  g_game.score += 2 * rows;
+  lock_piece();
 }
 
-/* Handle all movement of the player piece */
-void do_movement(void){
-  int c;
+static void handle_hold_piece(void){
+  unsigned int held;
 
-  if(g_player.type != NULL_PIECE){
-    /* Handle the "hold" function */
-    
-    handle_hold_piece();
-    
-    /* If the button to snap the piece down was pressed, move it down until it collides with something, and then place it */
-    if(g_player.snap == true){
-      while(!(check_collisions(g_player.x, g_player.y, g_player.rotation) & TOUCHING_FLOOR) && !(check_collisions(g_player.x, g_player.y-1, g_player.rotation) & COLLISION_BLOCK)){
-	g_player.y -= 1;
-      }
-      g_player.snap = false;
-      handle_placement();
-    }
+  if(!g_player.can_hold)
+    return;
 
-    /* No point in rotating a perfectly square piece, just set this to none */
-    if(g_player.type == O_PIECE){
-      g_player.rotate = NONE;
-    }
+  held = g_player.hold_type;
+  g_player.hold_type = g_player.type;
+  spawn_piece(held != NULL_PIECE ? held : get_piece());
+  g_player.can_hold = false;
+}
 
-    /* Move the piece left if the correct button has been pressed */
-    if(g_player.move == LEFT){
-      c = check_collisions(g_player.x - 1, g_player.y, g_player.rotation);
-      if(!(c & COLLISION_BLOCK) && !(c & COLLISION_LWALL)){
-	g_player.x -= 1;
-      }
-      g_player.move = NONE;
-    }
+/* Rotate the player piece, trying each SRS wall kick until one fits */
+static void do_rotation(void){
+  const int8_t	(*kicks)[2];
+  unsigned int	from, to;
+  int		dir, k;
 
-    /* Do the same with the right */
-    if(g_player.move == RIGHT){
-      c = check_collisions(g_player.x + 1, g_player.y, g_player.rotation);
-      if(!(c & COLLISION_BLOCK) && !(c & COLLISION_RWALL)){
-	g_player.x += 1;
-      }
-      g_player.move = NONE;
-    }
-	
-    /* Apply "gravity" to the piece, if the timer has elapsed, if the piece is as far down as possible, place it */
-    if(g_fall_timer->elapsed == true){/* If on this frame we should move the piece down and there haven't been any collisions between the piece and a block/the ground */
-      if(!(check_collisions(g_player.x, g_player.y, g_player.rotation) & TOUCHING_FLOOR) && !(check_collisions(g_player.x, g_player.y-1, g_player.rotation) & COLLISION_BLOCK))
-	g_player.y -= 1;
-      else 
-	handle_placement();
+  if(g_player.rotate == NONE || g_player.type == O_PIECE)
+    return;
+
+  from = g_player.rotation;
+  dir  = (g_player.rotate == RIGHT) ? 0 : 1;
+  to   = (g_player.rotate == RIGHT) ? (from + 1) & 3 : (from + 3) & 3;
+  kicks = (g_player.type == I_PIECE) ? I_kicks[dir][from] : JLSTZ_kicks[dir][from];
+
+  for(k = 0; k < 5; k++){
+    int x = g_player.x + kicks[k][0];
+    int y = g_player.y + kicks[k][1];
+
+    if(player_fits(x, y, to)){
+      g_player.x = x;
+      g_player.y = y;
+      g_player.rotation = to;
+      moved();
+      return;
     }
   }
 }
 
-void set_rotation(int rotation){
-  int	c;
-  int	x, y;
-	
-  x = g_player.x;
-  y = g_player.y;
+/* Move left/right when pressed, and repeatedly after the key has been held for a while */
+static void do_shift(uint64_t now){
+  int held;
 
-  /* Get new coordinates with the given rotation that aren't in the wall or the floor */
-  for(c = check_collisions(x, y, rotation); (c & COLLISION_RWALL) || (c & COLLISION_LWALL) || (c & COLLISION_FLOOR); c = check_collisions(x, y, rotation)){
-    if(c & COLLISION_RWALL)
-      x -= 1;
-    if(c & COLLISION_LWALL)
-      x += 1;
-    if(c & COLLISION_FLOOR)
-      y += 1;
+  if(g_player.held_left && g_player.held_right)
+    held = shift_dir;
+  else if(g_player.held_left)
+    held = LEFT;
+  else if(g_player.held_right)
+    held = RIGHT;
+  else
+    held = NONE;
+
+  /* A fresh press (or letting go of the other direction) moves immediately */
+  if(g_player.move != NONE || (held != NONE && held != shift_dir)){
+    shift_dir  = (g_player.move != NONE) ? g_player.move : held;
+    shift_next = now + DASDELAY;
+    if(try_move(shift_dir == LEFT ? -1 : 1, 0))
+      moved();
+    return;
   }
 
-  /* If the coordinates are also not colliding with any blocks, they are valid, so set them */
-  if(!(c & COLLISION_BLOCK)){
-    g_player.x	  = x;
-    g_player.y	  = y;
-    g_player.rotation = rotation;
+  if(held == NONE){
+    shift_dir = NONE;
+    return;
   }
-}
 
-/* Rotate our player piece if g_player.rotate is set, and rotating is valid */
-void do_rotation(void){
-  int r;
-
-  switch(g_player.rotate){
-  case NONE:
-    break;
-  case RIGHT:
-    r = (g_player.rotation == 3) ? 0 : g_player.rotation + 1;
-    set_rotation(r);
-    g_player.rotate = NONE;
-    break;
-  case LEFT:
-    r = (g_player.rotation == 0) ? 3 : g_player.rotation - 1;
-    set_rotation(r);
-    g_player.rotate = NONE;
-    break;
+  while(now >= shift_next){
+    shift_next += ARRDELAY;
+    if(!try_move(shift_dir == LEFT ? -1 : 1, 0))
+      break;
+    moved();
   }
 }
 
-void get_ghost_info(int *ox, int *oy){
-  int x, y;
-	
-  x = g_player.x;
-  y = g_player.y;
+/* Move the piece down when the fall timer runs out, faster while soft dropping */
+static void do_gravity(uint64_t now){
+  uint32_t	delay = delay_for_level(g_game.level);
+  bool		soft  = false;
 
-  while(!(check_collisions(x, y, g_player.rotation) & TOUCHING_FLOOR) && !(check_collisions(x, y-1, g_player.rotation) & COLLISION_BLOCK)){
-    y -= 1;
+  if(g_player.held_down && delay > SOFTDROPDELAY){
+    delay = SOFTDROPDELAY;
+    soft = true;
   }
-	
-  *ox = x;
-  *oy = y;
+
+  while(now - fall_last >= delay){
+    fall_last += delay;
+    if(!try_move(0, -1)){
+      fall_last = now;
+      break;
+    }
+    if(soft)
+      g_game.score++;
+  }
+}
+
+/* Lock the piece once it has rested on the stack for long enough */
+static void do_lock(uint64_t now){
+  if(g_player.y < lowest_y){
+    lowest_y = g_player.y;
+    lock_resets = 0;
+  }
+
+  if(player_fits(g_player.x, g_player.y - 1, g_player.rotation)){
+    grounded = false;
+    return;
+  }
+
+  if(!grounded){
+    grounded = true;
+    lock_start = now;
+  }
+
+  if(now - lock_start >= LOCKDELAY || lock_resets >= MAXLOCKRESETS)
+    lock_piece();
+}
+
+int get_ghost_y(void){
+  int y = g_player.y;
+
+  while(player_fits(g_player.x, y - 1, g_player.rotation))
+    y--;
+
+  return y;
 }
 
 /* Take care of piece/block mechanics */
 void handle_blocks(void){
+  uint64_t now = timer_now();
+
   if(g_player.type == NULL_PIECE)
     spawn_piece(get_piece());
 
-  do_movement();
-  do_rotation();
+  if(g_player.hold)
+    handle_hold_piece();
+
+  if(g_player.snap){
+    hard_drop();
+  } else {
+    do_rotation();
+    do_shift(now);
+    do_gravity(now);
+  }
+
+  if(g_player.type != NULL_PIECE && g_game.gamestate == STATE_GAME)
+    do_lock(now);
+
+  /* These are one-shot, input.c sets them again on the next key press */
+  g_player.move	  = NONE;
+  g_player.rotate = NONE;
+  g_player.snap	  = false;
+  g_player.hold	  = false;
 }
 
-/* Give the player a new piece */
-void spawn_piece(unsigned int id){
+/* Give the player a new piece at the top of the field */
+void spawn_piece(unsigned int type){
+  g_player.type	    = type;
   g_player.rotation = 0;
-  g_player.type	  = id;
-  g_player.x	  = 4;
-  g_player.y	  = 20;
-  g_player.rotate	  = NONE;
-  g_player.move	  = NONE;
-  g_player.snap	  = false;
-  g_player.piece	  = block_pointer_from_type(g_player.type);
+  g_player.x	    = 3;
+  g_player.y	    = (type == I_PIECE) ? 18 : 19;
 
-  if(check_collisions(g_player.x, g_player.y, g_player.rotation) & COLLISION_BLOCK){
-    clear_rows(GRIDSZY-1, 0);
+  grounded    = false;
+  lock_resets = 0;
+  fall_last   = timer_now();
+
+  if(!player_fits(g_player.x, g_player.y, g_player.rotation)){
     g_game.gamestate = STATE_GAMEOVER;
+    return;
   }
+
+  /* Drop straight into view if there's room */
+  try_move(0, -1);
+  lowest_y = g_player.y;
+}
+
+/* Start a new game */
+void do_reset(void){
+  memset(g_blockgrid, 0, sizeof(g_blockgrid));
+  memset(&g_pool, 0, sizeof(g_pool));
+  memset(&g_player, 0, sizeof(g_player));
+  g_player.can_hold  = true;
+  g_game.level	     = 0;
+  g_game.rows_cleared = 0;
+  g_game.score	     = 0;
+  shift_dir	     = NONE;
+
+  spawn_piece(get_piece());
 }
